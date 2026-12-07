@@ -224,6 +224,7 @@ from mlflow.entities import ViewType
 
 from fastapi import HTTPException
 
+
 @app.get("/models")
 def get_active_models():
 
@@ -255,6 +256,7 @@ def get_active_models():
         if experiment is None:
             return {
                 "experiment": "PrevisaoFalha24h",
+                "total_runs": 0,
                 "total": 0,
                 "models": []
             }
@@ -262,12 +264,12 @@ def get_active_models():
         experiment_id = experiment.experiment_id
 
         # ====================================================
-        # BUSCAR TODAS AS RUNS
+        # BUSCAR SOMENTE RUNS ATIVAS
         # ====================================================
 
         runs = client.search_runs(
             experiment_ids=[experiment_id],
-            run_view_type=ViewType.ALL,
+            run_view_type=ViewType.ACTIVE_ONLY,
             max_results=10000
         )
 
@@ -276,17 +278,19 @@ def get_active_models():
             for run in runs
         }
 
-        run_ids = list(run_names.keys())
+        active_run_ids = set(run_names.keys())
 
-        if not run_ids:
+        if not active_run_ids:
             return {
                 "experiment": experiment.name,
+                "experiment_id": experiment_id,
+                "total_runs": 0,
                 "total": 0,
                 "models": []
             }
 
         # ====================================================
-        # BUSCAR MODELOS DAS RUNS
+        # BUSCAR MODELOS DO EXPERIMENTO
         # ====================================================
 
         models = client.search_logged_models(
@@ -295,13 +299,13 @@ def get_active_models():
         )
 
         # ====================================================
-        # FILTRAR MODELOS DO EXPERIMENTO
+        # FILTRAR MODELOS DE RUNS ATIVAS
         # ====================================================
 
         models = [
             model
             for model in models
-            if model.source_run_id in run_names
+            if model.source_run_id in active_run_ids
         ]
 
         # ====================================================
