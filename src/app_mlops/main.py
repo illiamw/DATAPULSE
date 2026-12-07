@@ -268,8 +268,7 @@ def get_active_models():
         runs = client.search_runs(
             experiment_ids=[experiment_id],
             run_view_type=ViewType.ALL,
-            max_results=10000,
-            order_by=["attributes.start_time DESC"]
+            max_results=10000
         )
 
         run_names = {
@@ -292,10 +291,7 @@ def get_active_models():
 
         models = client.search_logged_models(
             experiment_ids=[experiment_id],
-            max_results=1000,
-            order_by=[
-                "creation_time DESC"
-            ]
+            max_results=1000
         )
 
         # ====================================================
