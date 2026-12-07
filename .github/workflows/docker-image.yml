@@ -165,6 +165,17 @@ jobs:
 
             set -e
 
+            echo "=== Expugo docker ==="
+            sudo docker container prune -f
+            sudo docker image prune -a -f
+            sudo docker builder prune -a -f
+
+            echo "=== Disk usage ==="
+            df -h
+
+            echo "=== Docker usage ==="
+            sudo docker system df
+
             echo "========================================"
             echo "Starting DATAPULSE deployment"
             echo "========================================"
