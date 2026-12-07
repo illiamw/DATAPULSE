@@ -223,6 +223,7 @@ from mlflow import MlflowClient
 from mlflow.entities import ViewType
 
 from fastapi import HTTPException
+
 @app.get("/models")
 def get_active_models():
 
@@ -244,73 +245,67 @@ def get_active_models():
         )
 
         # ====================================================
-        # TODOS OS EXPERIMENTOS ATIVOS
+        # BUSCAR EXPERIMENTO
         # ====================================================
 
-        experiments = client.search_experiments(
-            view_type=ViewType.ACTIVE_ONLY
+        experiment = client.get_experiment_by_name(
+            "PrevisaoFalha24h"
         )
 
-        experiment_ids = [
-            experiment.experiment_id
-            for experiment in experiments
-        ]
-
-        if not experiment_ids:
+        if experiment is None:
             return {
+                "experiment": "PrevisaoFalha24h",
+                "total": 0,
+                "models": []
+            }
+
+        experiment_id = experiment.experiment_id
+
+        # ====================================================
+        # BUSCAR TODAS AS RUNS
+        # ====================================================
+
+        runs = client.search_runs(
+            experiment_ids=[experiment_id],
+            run_view_type=ViewType.ALL,
+            max_results=10000,
+            order_by=["attributes.start_time DESC"]
+        )
+
+        run_names = {
+            run.info.run_id: run.info.run_name
+            for run in runs
+        }
+
+        run_ids = list(run_names.keys())
+
+        if not run_ids:
+            return {
+                "experiment": experiment.name,
                 "total": 0,
                 "models": []
             }
 
         # ====================================================
-        # RUNS ATIVAS DE TODOS OS EXPERIMENTOS
-        # ====================================================
-
-        active_run_ids = set()
-
-        # Mapa:
-        # run_id -> nome da execução
-        run_names = {}
-
-        for experiment_id in experiment_ids:
-
-            runs = client.search_runs(
-                experiment_ids=[experiment_id],
-                run_view_type=ViewType.ACTIVE_ONLY,
-                max_results=1000
-            )
-
-            for run in runs:
-
-                run_id = run.info.run_id
-
-                active_run_ids.add(run_id)
-
-                run_names[run_id] = run.info.run_name
-
-        # ====================================================
-        # LOGGED MODELS DE TODOS OS EXPERIMENTOS
+        # BUSCAR MODELOS DAS RUNS
         # ====================================================
 
         models = client.search_logged_models(
-            experiment_ids=experiment_ids,
+            experiment_ids=[experiment_id],
             max_results=1000,
             order_by=[
-                {
-                    "field_name": "creation_time",
-                    "ascending": False
-                }
+                "creation_time DESC"
             ]
         )
 
         # ====================================================
-        # FILTRAR MODELOS COM RUN ATIVA
+        # FILTRAR MODELOS DO EXPERIMENTO
         # ====================================================
 
         models = [
             model
             for model in models
-            if model.source_run_id in active_run_ids
+            if model.source_run_id in run_names
         ]
 
         # ====================================================
@@ -321,46 +316,27 @@ def get_active_models():
 
         for model in models:
 
-            # -----------------------------------------------
-            # Métricas
-            # -----------------------------------------------
-
             metrics = {
                 metric.key: metric.value
                 for metric in model.metrics
             }
 
-            # -----------------------------------------------
-            # Run ID
-            # -----------------------------------------------
-
             run_id = model.source_run_id
-
-            # -----------------------------------------------
-            # Nome da execução
-            # -----------------------------------------------
-
-            run_name = run_names.get(
-                run_id,
-                "Unnamed"
-            )
-
-            # -----------------------------------------------
-            # Resultado
-            # -----------------------------------------------
 
             result.append({
                 "model_id": model.model_id,
                 "model_name": model.name,
 
                 "run_id": run_id,
-                "run_name": run_name,
+                "run_name": run_names.get(run_id, "Unnamed"),
 
                 "status": model.status,
 
                 "accuracy": metrics.get("accuracy"),
                 "precision": metrics.get("precision"),
-                "f1": metrics.get("f1")
+                "recall": metrics.get("recall"),
+                "f1": metrics.get("f1"),
+                "roc_auc": metrics.get("roc_auc")
             })
 
         # ====================================================
@@ -368,6 +344,9 @@ def get_active_models():
         # ====================================================
 
         return {
+            "experiment": experiment.name,
+            "experiment_id": experiment_id,
+            "total_runs": len(runs),
             "total": len(result),
             "models": result
         }
@@ -378,9 +357,7 @@ def get_active_models():
         print("ERROR /models")
         print("========================================")
 
-        print(
-            f"{type(e).__name__}: {e}"
-        )
+        print(f"{type(e).__name__}: {e}")
 
         raise HTTPException(
             status_code=500,
@@ -389,6 +366,7 @@ def get_active_models():
                 f"{type(e).__name__}: {e}"
             )
         )
+
     
 # ============================================================
 # Experiment execution endpoint
