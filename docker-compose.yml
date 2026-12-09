@@ -230,7 +230,8 @@ services:
 
     restart: unless-stopped
 
-  #{"airflow": "xM7W8Mzux4PhHVGV"}
+  #{"airflow": "xM7W8Mzux4PhHVGV"} DEV
+  #{"airflow": "98UxUfWnUVxZ2HcV"} PROD
   # ==========================================
   # AIRFLOW SCHEDULER - ORQUESTRAÇÃO
   # ==========================================
