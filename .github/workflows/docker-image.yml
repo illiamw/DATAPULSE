@@ -198,9 +198,6 @@ jobs:
             # DOCKER
             # -------------------------------------------------
 
-            echo "Pulling latest Docker images..."
-
-            sudo docker compose pull
 
             echo "Stopping old containers..."
 
