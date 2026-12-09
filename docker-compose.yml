@@ -1,7 +1,15 @@
+# Configuração de imagem compartilhada por todos os componentes do Airflow.
+# O build precisa estar disponível em cada serviço que referencia essa imagem.
+x-airflow-image: &airflow-image
+  image: datapulse-airflow:3.4.0
+  build:
+    context: .
+    dockerfile: airflow/Dockerfile
+
 services:
 
   # ==========================================
-  # POSTGRESQL
+  # POSTGRESQL - MLFLOW
   # ==========================================
   postgres:
     image: postgres:16
@@ -102,11 +110,178 @@ services:
       - datapulse-network
 
 
+  # ==========================================
+  # POSTGRESQL - AIRFLOW METADATA
+  # Banco separado do MLflow para evitar misturar tabelas.
+  # ==========================================
+  airflow-postgres:
+    image: postgres:16
+    container_name: datapulse-airflow-postgres
+
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      - datapulse-network
+
+
+  # ==========================================
+  # CORRIGE PERMISSÕES DO VOLUME DE AUTENTICAÇÃO
+  # Executa como root apenas para preparar o volume nomeado.
+  # Os componentes do Airflow continuam executando como usuário airflow.
+  # ==========================================
+  airflow-auth-init:
+    <<: *airflow-image
+    container_name: datapulse-airflow-auth-init
+    user: "0:0"
+
+    volumes:
+      - airflow_auth:/opt/airflow/auth
+
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - >
+        mkdir -p /opt/airflow/auth &&
+        chown -R 50000:0 /opt/airflow/auth &&
+        chmod -R 775 /opt/airflow/auth
+
+    networks:
+      - datapulse-network
+
+    restart: "no"
+
+
+  # ==========================================
+  # CONFIGURAÇÃO COMPARTILHADA DO AIRFLOW
+  # ==========================================
+  airflow-init:
+    <<: *airflow-image
+    container_name: datapulse-airflow-init
+
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-auth-init:
+        condition: service_completed_successfully
+
+    environment: &airflow-environment
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@airflow-postgres:5432/airflow
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "airflow:admin"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/auth/passwords.json.generated
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
+      AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_API_JWT_SECRET:-datapulse-local-dev-change-this-secret}
+      DATAPULSE_PROJECT_ROOT: /opt/airflow/datapulse
+      PYTHONPATH: /opt/airflow/datapulse/src
+
+    volumes: &airflow-volumes
+      - ./airflow/dag:/opt/airflow/dags:ro
+      - ./airflow/logs:/opt/airflow/logs
+      - ./:/opt/airflow/datapulse
+      - airflow_auth:/opt/airflow/auth
+
+    networks:
+      - datapulse-network
+
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - airflow db migrate
+
+    restart: "no"
+
+
+  # ==========================================
+  # AIRFLOW API SERVER - INTERFACE WEB
+  # ==========================================
+  airflow-api-server:
+    <<: *airflow-image
+    container_name: datapulse-airflow-api-server
+
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+    environment: *airflow-environment
+    volumes: *airflow-volumes
+
+    command: api-server
+
+    ports:
+      - "8080:8080"
+
+    networks:
+      - datapulse-network
+
+    restart: unless-stopped
+
+  #{"airflow": "xM7W8Mzux4PhHVGV"}
+  # ==========================================
+  # AIRFLOW SCHEDULER - ORQUESTRAÇÃO
+  # ==========================================
+  airflow-scheduler:
+    <<: *airflow-image
+    container_name: datapulse-airflow-scheduler
+
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+    environment: *airflow-environment
+    volumes: *airflow-volumes
+
+    command: scheduler
+
+    networks:
+      - datapulse-network
+
+    restart: unless-stopped
+
+
+  # ==========================================
+  # AIRFLOW DAG PROCESSOR - LEITURA DAS DAGS
+  # ==========================================
+  airflow-dag-processor:
+    <<: *airflow-image
+    container_name: datapulse-airflow-dag-processor
+
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+    environment: *airflow-environment
+    volumes: *airflow-volumes
+
+    command: dag-processor
+
+    networks:
+      - datapulse-network
+
+    restart: unless-stopped
+
+
 # ==========================================
 # VOLUMES
 # ==========================================
 volumes:
   postgres_data:
+  airflow_postgres_data:
+  airflow_auth:
 
 
 # ==========================================

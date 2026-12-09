@@ -1,0 +1,5 @@
+# Dependências-base para processamento de dados do DataPulse.
+# Inclua aqui outras bibliotecas importadas por src/app_mlops.
+numpy
+pandas
+scikit-learn
